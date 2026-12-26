@@ -1668,17 +1668,12 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
     o.start(at); o.stop(at + length + .1);
     return o;
   };
-  const strings = (f, at, length, loud) => [-9, 0, 9].forEach(d => voice('sawtooth', f, at, length, loud, 1.4, .7).detune.value = d);
-  const drum = (at, loud) => {
-    const o = voice('sine', 110, at, 1.6, loud, .01, .5);
-    o.frequency.setValueAtTime(110, at);
-    o.frequency.exponentialRampToValueAtTime(36, at + .5);
-  };
+  const strings = (f, at, length, loud) => [-9, 0, 9].forEach(d => voice('triangle', f, at, length, loud, 2, .8).detune.value = d);
   const play = () => {
     if (!ac) return;
     stop();
     ac.resume();
-    master = ac.createGain(); master.gain.value = .7;
+    master = ac.createGain(); master.gain.value = .4;
     const limit = ac.createDynamicsCompressor(), filter = ac.createBiquadFilter(), hall = ac.createConvolver();
     const t = ac.currentTime + .05;
     /* قاعة كبيرة */
@@ -1691,7 +1686,7 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
     /* الصوت ينفتح بالتدريج */
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(500, t);
-    filter.frequency.exponentialRampToValueAtTime(5000, t + 11);
+    filter.frequency.exponentialRampToValueAtTime(2200, t + 11);
     fx.dry = filter; fx.hall = hall;
     hall.connect(filter); filter.connect(limit).connect(master).connect(ac.destination);
     /* رم - سي بيمول - فا - دو - رم */
@@ -1700,11 +1695,9 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
       const at = t + i * 3, last = i === 4, length = last ? 7 : 4;
       c.forEach(f => { strings(f, at, length, .025 + i * .004); strings(f * 2, at, length, .012 + i * .003); });
       voice('sine', c[0] / 2, at, length, .22, .3, .1);
-      drum(at, .25 + i * .07);
-      if (i > 1) drum(at + 2.25, .18);
-      [0, 1, 2, 1, 2, 0, 1, 2].forEach((n, k) => voice('triangle', c[n] * (k > 4 ? 8 : 4), at + k * .375, 1.2, .045, .01, .8));
+      [0, 1, 2].forEach((n, k) => voice('sine', c[n] * 4, at + k * .9, 2.4, .035, .08, .9));
     });
-    [587.3, 698.5, 880].forEach((f, k) => voice('sine', f, t + 12 + k * .6, 4, .08, .2, .9));
+    [587.3, 698.5, 880].forEach((f, k) => voice('sine', f, t + 12 + k * .9, 5, .04, .5, .9));
     timer = setTimeout(stop, 21000);
   };
   /* المتصفح ما يسمح بالصوت إلا بعد ضغطة، فنجهزه وقت الضغط */
