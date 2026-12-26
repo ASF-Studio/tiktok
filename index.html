@@ -1624,7 +1624,7 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
 .ux.gone{opacity:1;transform:none}.ux>*{transition:opacity .4s}.ux.gone>*{opacity:0}
 #cover{position:fixed;inset:0;z-index:39;background:#04110c;display:grid;place-items:center}
 #cover .face{width:96px;height:96px;animation:talk .5s ease-in-out infinite alternate}
-#mute{position:fixed;left:12px;bottom:12px;z-index:50;background:#04110ccc;color:#eafff4;border-color:#2ee59d66;font-size:14px}
+
 </style>
 <script>
 /* خلفية متحركة + منع ظهور الدردشة قبل وقتها + موسيقى الدخول */
@@ -1647,43 +1647,65 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
   }).catch(hide);
 
   /* موسيقى مولدة داخل المتصفح، بدون ملفات */
-  let ac, master, button404, timer;
+  let ac, master, timer;
   const stop = () => {
-    clearTimeout(timer); button404?.remove(); button404 = null;
+    clearTimeout(timer);
     if (!master) return;
     const m = master; master = null;
     m.gain.cancelScheduledValues(ac.currentTime);
     m.gain.setTargetAtTime(0, ac.currentTime, .25);
     setTimeout(() => m.disconnect(), 1500);
   };
-  const tone = (freq, at, length, loud, type) => {
-    const o = ac.createOscillator(), g = ac.createGain();
-    o.type = type; o.frequency.value = freq; o.detune.value = Math.random() * 8 - 4;
+  const fx = {};
+  const voice = (type, freq, at, length, loud, attack = .05, wet = .4) => {
+    const o = ac.createOscillator(), g = ac.createGain(), send = ac.createGain();
+    o.type = type; o.frequency.value = freq;
     g.gain.setValueAtTime(0, at);
-    g.gain.linearRampToValueAtTime(loud, at + Math.min(1.2, length / 3));
-    g.gain.linearRampToValueAtTime(0, at + length);
-    o.connect(g).connect(master);
+    g.gain.linearRampToValueAtTime(loud, at + attack);
+    g.gain.exponentialRampToValueAtTime(.0001, at + length);
+    send.gain.value = wet;
+    o.connect(g); g.connect(fx.dry); g.connect(send).connect(fx.hall);
     o.start(at); o.stop(at + length + .1);
+    return o;
+  };
+  const strings = (f, at, length, loud) => [-9, 0, 9].forEach(d => voice('sawtooth', f, at, length, loud, 1.4, .7).detune.value = d);
+  const drum = (at, loud) => {
+    const o = voice('sine', 110, at, 1.6, loud, .01, .5);
+    o.frequency.setValueAtTime(110, at);
+    o.frequency.exponentialRampToValueAtTime(36, at + .5);
   };
   const play = () => {
     if (!ac) return;
     stop();
     ac.resume();
-    master = ac.createGain(); master.gain.value = .5;
-    const filter = ac.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 1800;
-    master.connect(filter).connect(ac.destination);
+    master = ac.createGain(); master.gain.value = .7;
+    const limit = ac.createDynamicsCompressor(), filter = ac.createBiquadFilter(), hall = ac.createConvolver();
     const t = ac.currentTime + .05;
-    [[220, 261.6, 329.6], [174.6, 220, 261.6], [261.6, 329.6, 392], [196, 246.9, 293.7], [220, 329.6, 440]].forEach((chord, i) => {
-      const at = t + i * 2.8, length = i === 4 ? 6 : 3.6;
-      chord.forEach(f => { tone(f, at, length, .07, 'sawtooth'); tone(f * 2, at, length, .03, 'sine'); });
-      tone(chord[0] / 4, at, length, .25, 'sine');
-      tone(chord[2] * 2, at + 1.4, 1.6, .06, 'triangle');
+    /* قاعة كبيرة */
+    const room = ac.createBuffer(2, ac.sampleRate * 3.5, ac.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = room.getChannelData(ch);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3;
+    }
+    hall.buffer = room;
+    /* الصوت ينفتح بالتدريج */
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(500, t);
+    filter.frequency.exponentialRampToValueAtTime(5000, t + 11);
+    fx.dry = filter; fx.hall = hall;
+    hall.connect(filter); filter.connect(limit).connect(master).connect(ac.destination);
+    /* رم - سي بيمول - فا - دو - رم */
+    const chords = [[146.8, 174.6, 220], [116.5, 146.8, 174.6], [174.6, 220, 261.6], [130.8, 164.8, 196], [146.8, 220, 293.7]];
+    chords.forEach((c, i) => {
+      const at = t + i * 3, last = i === 4, length = last ? 7 : 4;
+      c.forEach(f => { strings(f, at, length, .025 + i * .004); strings(f * 2, at, length, .012 + i * .003); });
+      voice('sine', c[0] / 2, at, length, .22, .3, .1);
+      drum(at, .25 + i * .07);
+      if (i > 1) drum(at + 2.25, .18);
+      [0, 1, 2, 1, 2, 0, 1, 2].forEach((n, k) => voice('triangle', c[n] * (k > 4 ? 8 : 4), at + k * .375, 1.2, .045, .01, .8));
     });
-    button404 = document.createElement('button');
-    button404.type = 'button'; button404.id = 'mute'; button404.textContent = 'إيقاف الموسيقى';
-    button404.onclick = stop;
-    document.body.append(button404);
-    timer = setTimeout(stop, 18000);
+    [587.3, 698.5, 880].forEach((f, k) => voice('sine', f, t + 12 + k * .6, 4, .08, .2, .9));
+    timer = setTimeout(stop, 21000);
   };
   /* المتصفح ما يسمح بالصوت إلا بعد ضغطة، فنجهزه وقت الضغط */
   $('form').addEventListener('submit', () => {
