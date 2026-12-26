@@ -1519,5 +1519,187 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
   };
 })();
 </script>
+<script>
+/* تعديل الصور بأي صيغة + زعل الغاضب */
+(() => {
+  const norm = t => t.replace(/[\u064B-\u0652ـ]/g, '').replace(/[أإآ]/g, 'ا').trim();
+  const VERB = /(^|\s)(و?(ا|ت)?(عدل|غير|ضيف|ضف|شيل|لون|بدل|حول|كبر|صغر)(ها|ه|لي)?|احذف|امسح|خلها|خليها|خله|خليه|خل|حط|البس|لبسه)(\s|$)/;
+
+  async function edit(src, prompt) {
+    const id = chatId, stop = current = new AbortController();
+    const timer = setTimeout(() => stop.abort(), 90000);
+    busy = true; setBtn($('send'), 'stop'); $('send').ariaLabel = 'إيقاف';
+    const out = add('bot', 'جاري التعديل...');
+    try {
+      const pic = await openImage(src), k = Math.min(1, 511 / Math.max(pic.width, pic.height)), c = document.createElement('canvas');
+      c.width = Math.round(pic.width * k); c.height = Math.round(pic.height * k);
+      c.getContext('2d').drawImage(pic, 0, 0, c.width, c.height);
+      const { data: { session } } = await db.auth.getSession();
+      const res = await fetch(URL_DB + '/functions/v1/img404', {
+        method: 'POST', signal: stop.signal,
+        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt, image: c.toDataURL('image/jpeg', 0.9).split(',')[1], width: c.width, height: c.height })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.image) out.textContent = data.error || 'ما قدرت أعدل الصورة (' + res.status + ')';
+      else if (id === chatId) {
+        const img = new Image(), link = document.createElement('a');
+        img.src = 'data:image/jpeg;base64,' + data.image; img.alt = prompt;
+        link.href = img.src; link.download = '404.jpg'; link.textContent = 'تحميل الصورة';
+        out.textContent = ''; out.append(img, link);
+        history.push({ role: 'user', content: prompt }, { role: 'assistant', content: 'عدلت لك الصورة.' });
+      }
+    } catch { out.textContent = stop.signal.aborted ? 'وقفت التعديل' : 'تعذر الاتصال، جرب مرة ثانية'; }
+    clearTimeout(timer);
+    if (id === chatId) idle();
+  }
+
+  /* الزعل: يتصاعد ثلاث مرات ثم يطرد */
+  let anger = 0, angerChat = -1;
+  const angry = () => persona?.tone === 'غاضب';
+  const TAGS = /\[\[(ZAAL|SULH)\]\]/g;
+  const style = withStyle;
+  withStyle = messages => {
+    const out = style(messages);
+    if (!angry()) return out;
+    if (angerChat !== chatId) { anger = 0; angerChat = chatId; }
+    const act = [
+      'ازعل وارفض تسوي طلبه، وقل له مثل: ماني مسوي لك، روح ابدأ دردشة جديدة.',
+      'ازعل أكثر وهدده إنك بتطرده من الدردشة إذا كمل.',
+      'قل له إنك خلاص بتطرده من الدردشة الحين.'
+    ][Math.min(anger, 2)];
+    const last = out.at(-1);
+    out[out.length - 1] = { ...last, content: `[تمثيل وضع الغاضب بدون سب ولا إهانة: إذا رسالته فيها استفزاز أو تقليل من شغلك، ${act} واكتب في آخر ردك [[ZAAL]]. إذا اعتذر فسامحه واكتب [[SULH]]. غير كذا رد وساعده عادي. وإذا كان متضايق أو يتكلم عن شي يأذيه فاترك التمثيل وساعده بلطف.]\n` + last.content };
+    return out;
+  };
+  const plain = prose;
+  prose = text => plain(text.replace(TAGS, '').replace(/\[\[[A-Z]*\]?$/, ''));
+
+  const before = send;
+  send = async () => {
+    if (busy) return;
+    await queue;
+    const text = $('text').value.trim(), t = norm(text);
+    const shots = $('list').querySelectorAll('.bot img');
+    const source = pending.length === 1 ? 'data:image/jpeg;base64,' + pending[0]
+      : !pending.length && shots.length ? shots[shots.length - 1].src : '';
+    const wantsEdit = VERB.test(t) && !/كود|موقع|صفحه|صفحة|لعبه|لعبة|اسم|كلام|النص/.test(t)
+      && (pending.length || /صور|خلفي|لون|خلها|خليها/.test(t) || $('list').lastElementChild?.querySelector('.bot img'));
+    if (source && wantsEdit) {
+      rec?.abort(); hush(); msg('');
+      add('me', text, [...pending]); $('text').value = ''; clearPhoto();
+      return edit(source, text);
+    }
+    const id = chatId;
+    await before();
+    const last = history.at(-1);
+    if (id !== chatId || !angry() || last?.role !== 'assistant') return;
+    const zaal = last.content.includes('[[ZAAL]]'), sulh = last.content.includes('[[SULH]]');
+    if (!zaal && !sulh) return;
+    last.content = last.content.replace(TAGS, '').trim();
+    if (cur?.turns.length) { cur.turns.at(-1)[1] = last.content; store('404chats:' + uid, chats); }
+    anger = sulh ? 0 : anger + 1;
+    if (anger < 3) return;
+    busy = true;
+    msg('404 طردك من الدردشة 😤');
+    setTimeout(() => {
+      busy = false;
+      if (id !== chatId) return;
+      $('new').click();
+      msg('انطردت، وهذي دردشة جديدة');
+    }, 3500);
+  };
+})();
+</script>
+<style>
+/* سحابتين تتحرك ورا تسجيل الدخول */
+#login.modal{overflow:auto}
+#login::before,#login::after{filter:none;width:110vmax;height:80vmax;border-radius:50%;background:radial-gradient(closest-side,#2ee59d80,#2ee59d33 50%,transparent);top:-30vmax;left:-35vmax;bottom:auto;right:auto;animation:cloud-a 7s ease-in-out infinite alternate!important;will-change:transform}
+#login::after{background:radial-gradient(closest-side,#1fb6ff66,#1fb6ff26 50%,transparent);top:auto;left:auto;bottom:-30vmax;right:-35vmax;animation:cloud-b 9s ease-in-out infinite alternate!important}
+#login .win{backdrop-filter:none;background:#0b2e21cc}
+@keyframes cloud-a{50%{transform:translate(45vw,12vh) scale(1.25)}to{transform:translate(20vw,45vh) scale(.9)}}
+@keyframes cloud-b{50%{transform:translate(-40vw,-20vh) scale(.85)}to{transform:translate(-15vw,-45vh) scale(1.3)}}
+@media(prefers-reduced-motion:reduce){#login::before{animation-duration:18s!important}#login::after{animation-duration:22s!important}}
+/* الشاشة ما تصير شفافة وسط الترحيب */
+.ux.gone{opacity:1;transform:none}.ux>*{transition:opacity .4s}.ux.gone>*{opacity:0}
+#cover{position:fixed;inset:0;z-index:39;background:#04110c;display:grid;place-items:center}
+#cover .face{width:96px;height:96px;animation:talk .5s ease-in-out infinite alternate}
+#mute{position:fixed;left:12px;bottom:12px;z-index:50;background:#04110ccc;color:#eafff4;border-color:#2ee59d66;font-size:14px}
+</style>
+<script>
+/* خلفية متحركة + منع ظهور الدردشة قبل وقتها + موسيقى الدخول */
+(() => {
+  /* غطاء لين نتأكد من الجلسة */
+  let cover;
+  const hide = () => { cover?.remove(); cover = null; };
+  const show = max => {
+    if (!cover) { cover = document.createElement('div'); cover.id = 'cover'; cover.innerHTML = FACE; document.body.append(cover); }
+    const mine = cover;
+    setTimeout(() => { if (cover === mine) hide(); }, max);
+  };
+  show(4000);
+  db.auth.getSession().then(async ({ data: { session } }) => {
+    if (session) {
+      const { error } = await db.auth.getUser();
+      if (error && [401, 403].includes(error.status)) await db.auth.signOut({ scope: 'local' });
+    }
+    hide();
+  }).catch(hide);
+
+  /* موسيقى مولدة داخل المتصفح، بدون ملفات */
+  let ac, master, button404, timer;
+  const stop = () => {
+    clearTimeout(timer); button404?.remove(); button404 = null;
+    if (!master) return;
+    const m = master; master = null;
+    m.gain.cancelScheduledValues(ac.currentTime);
+    m.gain.setTargetAtTime(0, ac.currentTime, .25);
+    setTimeout(() => m.disconnect(), 1500);
+  };
+  const tone = (freq, at, length, loud, type) => {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.value = freq; o.detune.value = Math.random() * 8 - 4;
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(loud, at + Math.min(1.2, length / 3));
+    g.gain.linearRampToValueAtTime(0, at + length);
+    o.connect(g).connect(master);
+    o.start(at); o.stop(at + length + .1);
+  };
+  const play = () => {
+    if (!ac) return;
+    stop();
+    ac.resume();
+    master = ac.createGain(); master.gain.value = .5;
+    const filter = ac.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 1800;
+    master.connect(filter).connect(ac.destination);
+    const t = ac.currentTime + .05;
+    [[220, 261.6, 329.6], [174.6, 220, 261.6], [261.6, 329.6, 392], [196, 246.9, 293.7], [220, 329.6, 440]].forEach((chord, i) => {
+      const at = t + i * 2.8, length = i === 4 ? 6 : 3.6;
+      chord.forEach(f => { tone(f, at, length, .07, 'sawtooth'); tone(f * 2, at, length, .03, 'sine'); });
+      tone(chord[0] / 4, at, length, .25, 'sine');
+      tone(chord[2] * 2, at + 1.4, 1.6, .06, 'triangle');
+    });
+    button404 = document.createElement('button');
+    button404.type = 'button'; button404.id = 'mute'; button404.textContent = 'إيقاف الموسيقى';
+    button404.onclick = stop;
+    document.body.append(button404);
+    timer = setTimeout(stop, 18000);
+  };
+  /* المتصفح ما يسمح بالصوت إلا بعد ضغطة، فنجهزه وقت الضغط */
+  $('form').addEventListener('submit', () => {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (Audio) { ac ||= new Audio(); ac.resume(); }
+  }, true);
+
+  let wasOut = false;
+  db.auth.onAuthStateChange((e, s) => {
+    if (!s) { wasOut = true; stop(); return; }
+    if (!wasOut) return;
+    wasOut = false;
+    show(1500);
+    play();
+  });
+})();
+</script>
 </body>
 </html>
